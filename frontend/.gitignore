@@ -1,0 +1,12 @@
+.next/
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.pem
+.DS_Store
+*.log
+.vscode/
+.idea/

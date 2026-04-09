@@ -1,0 +1,129 @@
+services:
+  # PostgreSQL with pgvector
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: job_user
+      POSTGRES_PASSWORD: job_password
+      POSTGRES_DB: job_portal
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U job_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching and Celery broker
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Application
+  app:
+    build: .
+    command: gunicorn main:app -k uvicorn.workers.UvicornWorker -w 3 -b 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://job_user:job_password@postgres:5432/job_portal
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND_URL=redis://redis:6379/2
+      - JOB_FETCH_INTERVAL_MINUTES=15
+      - DISCOVERY_QUERIES=python developer|Remote,backend engineer|New York
+      - DISCOVERY_TIMEOUT_MS=30000
+      - DISCOVERY_RATE_LIMIT_DELAY_SECONDS=1.0
+      - DISCOVERY_MAX_LISTINGS_PER_AGENT=25
+      - DISCOVERY_BROWSER_HEADLESS=true
+      - DISCOVERY_DEFAULT_EXPERIENCE_LEVEL=mid
+      - DISCOVERY_DEFAULT_REMOTE_PREFERENCE=true
+      - AUTO_APPLY_MATCH_THRESHOLD=0.72
+      - AUTO_APPLY_MAX_APPLICATIONS=10
+      - AUTO_APPLY_SUPPORTED_SOURCES=LinkedIn,Indeed,Naukri,Wellfound,CompanyCareerPages,GenericJobBoards
+      - ENVIRONMENT=staging
+      - DEBUG=false
+      - LOG_JSON=true
+      - ALLOWED_ORIGINS=http://localhost:3000
+      - SECRET_KEY=replace-with-a-very-long-random-secret-key
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  # Celery Worker
+  celery_worker:
+    build: .
+    command: celery -A app.workers.celery_app worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://job_user:job_password@postgres:5432/job_portal
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND_URL=redis://redis:6379/2
+      - JOB_FETCH_INTERVAL_MINUTES=15
+      - DISCOVERY_QUERIES=python developer|Remote,backend engineer|New York
+      - DISCOVERY_TIMEOUT_MS=30000
+      - DISCOVERY_RATE_LIMIT_DELAY_SECONDS=1.0
+      - DISCOVERY_MAX_LISTINGS_PER_AGENT=25
+      - DISCOVERY_BROWSER_HEADLESS=true
+      - DISCOVERY_DEFAULT_EXPERIENCE_LEVEL=mid
+      - DISCOVERY_DEFAULT_REMOTE_PREFERENCE=true
+      - AUTO_APPLY_MATCH_THRESHOLD=0.72
+      - AUTO_APPLY_MAX_APPLICATIONS=10
+      - AUTO_APPLY_SUPPORTED_SOURCES=LinkedIn,Indeed,Naukri,Wellfound,CompanyCareerPages,GenericJobBoards
+      - ENVIRONMENT=staging
+      - DEBUG=false
+    depends_on:
+      - postgres
+      - redis
+      - app
+
+  # Celery Beat (Scheduler)
+  celery_beat:
+    build: .
+    command: celery -A app.workers.celery_app beat --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://job_user:job_password@postgres:5432/job_portal
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND_URL=redis://redis:6379/2
+      - JOB_FETCH_INTERVAL_MINUTES=15
+      - DISCOVERY_QUERIES=python developer|Remote,backend engineer|New York
+      - DISCOVERY_TIMEOUT_MS=30000
+      - DISCOVERY_RATE_LIMIT_DELAY_SECONDS=1.0
+      - DISCOVERY_MAX_LISTINGS_PER_AGENT=25
+      - DISCOVERY_BROWSER_HEADLESS=true
+      - DISCOVERY_DEFAULT_EXPERIENCE_LEVEL=mid
+      - DISCOVERY_DEFAULT_REMOTE_PREFERENCE=true
+      - AUTO_APPLY_MATCH_THRESHOLD=0.72
+      - AUTO_APPLY_MAX_APPLICATIONS=10
+      - AUTO_APPLY_SUPPORTED_SOURCES=LinkedIn,Indeed,Naukri,Wellfound,CompanyCareerPages,GenericJobBoards
+      - ENVIRONMENT=staging
+      - DEBUG=false
+    depends_on:
+      - postgres
+      - redis
+      - app
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads:
